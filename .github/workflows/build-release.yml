@@ -77,6 +77,7 @@ jobs:
           dotnet publish src/RepoGuard.App/RepoGuard.App.csproj -c Release -r win-x64 --self-contained \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version="$VERSION" \
             -o publish
+          cp LICENSE THIRD-PARTY-NOTICES.md publish/
           7z a "repoguard-$VERSION-win-x64.zip" ./publish/*
 
       - name: Create release

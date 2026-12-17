@@ -48,4 +48,6 @@ The **Build & Release** workflow (`.github/workflows/build-release.yml`) is star
 
 ## License
 
+Third-party licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 [PolyForm Noncommercial 1.0.0](LICENSE). Free to use, modify and share for non-commercial purposes; commercial use is not permitted.
