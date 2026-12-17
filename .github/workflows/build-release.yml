@@ -1,0 +1,109 @@
+name: Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (empty = automatic: the next version after Version in Directory.Build.props)"
+        required: false
+        type: string
+      bump:
+        description: "Which part to raise when the version is automatic"
+        required: false
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # Automatic version: raise Version (patch by default) until the tag is free, so every run builds a new version.
+      - name: Resolve version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            CURRENT=$(grep -o '<Version>[^<]*</Version>' Directory.Build.props | sed -E 's/<\/?Version>//g' | tr -d '\r')
+            CURRENT="${CURRENT%%-*}"
+            IFS=. read -r MAJOR MINOR PATCH <<< "$CURRENT"
+            MAJOR=${MAJOR:-0}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
+            while : ; do
+              case "$BUMP" in
+                major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+                minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+                *) PATCH=$((PATCH + 1)) ;;
+              esac
+              VERSION="$MAJOR.$MINOR.$PATCH"
+              if ! git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then break; fi
+              BUMP=patch
+            done
+          fi
+          echo "Version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: dotnet test RepoGuard.sln -c Release --nologo
+
+      - name: Publish
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          dotnet publish src/RepoGuard.App/RepoGuard.App.csproj -c Release -r win-x64 --self-contained \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version="$VERSION" \
+            -o publish
+          7z a "repoguard-$VERSION-win-x64.zip" ./publish/*
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          FLAGS=""
+          if [ "$PRERELEASE" = "true" ]; then FLAGS="--prerelease"; fi
+          gh release create "v$VERSION" "repoguard-$VERSION-win-x64.zip" \
+            --title "RepoGuard $VERSION" --generate-notes $FLAGS
+
+      # The released version goes back into Directory.Build.props, so the next run continues from it.
+      - name: Save version in Directory.Build.props
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          sed -i -E "s#<Version>[^<]*</Version>#<Version>$VERSION</Version>#" Directory.Build.props
+          if git diff --quiet Directory.Build.props; then
+            echo "Directory.Build.props already has $VERSION"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Directory.Build.props
+          git commit -m "Version $VERSION"
+          git status --short
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
