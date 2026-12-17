@@ -46,8 +46,6 @@ dotnet test RepoGuard.sln
 
 The **Build & Release** workflow (`.github/workflows/build-release.yml`) is started manually from the Actions tab. It runs the tests, publishes a self-contained single-file `win-x64` build and attaches it as a zip to a new GitHub release. Leave `version` empty to raise the version in `Directory.Build.props` automatically (`bump`: patch, minor or major).
 
-Details and design notes: [RepoGuard-Plan.md](RepoGuard-Plan.md).
-
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE). Free to use, modify and share for non-commercial purposes; commercial use is not permitted.
